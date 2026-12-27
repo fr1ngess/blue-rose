@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>для тебя: — bloom.py</title>
+  <!-- Telegram Mini App SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #050507;
+      color: #f3f4f6;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+
+    /* 9:16 Vertical Stage */
+    #app-wrapper {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 40%, #051329 0%, #02040a 68%);
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 36%, #071b3a 0%, #040a18 45%, #020308 100%);
+    }
+
+    /* Desktop 9:16 phone frame */
+    @media (min-width: 640px) {
+      #stage {
+        height: min(94vh, 880px);
+        aspect-ratio: 9 / 16;
+        width: auto;
+        border-radius: 32px;
+        border: 1px solid rgba(125, 211, 252, 0.14);
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.88), 0 0 70px rgba(14, 165, 233, 0.18);
+      }
+    }
+
+    /* Subtle film grain overlay */
+    .grain {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      opacity: 0.04;
+      background-image: radial-gradient(#ffffff 0.75px, transparent 0.75px);
+      background-size: 4px 4px;
+      z-index: 5;
+    }
+
+    /* Canvas fills the stage */
+    #rose-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Code editor window styling */
+    .code-window {
+      background: rgba(4, 10, 22, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(125, 211, 252, 0.12);
+      box-shadow: 0 -10px 44px rgba(0, 0, 0, 0.65), 0 0 30px rgba(14, 165, 233, 0.06);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .code-scroll-container {
+      mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 85%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 85%, transparent 100%);
+    }
+
+    /* Cool sapphire & cyan syntax highlighting */
+    .tok-kw { color: #38bdf8; }     /* def, for, in, if, return, while, else */
+    .tok-fn { color: #7dd3fc; }     /* function names */
+    .tok-num { color: #c4b5fd; }    /* numbers */
+    .tok-str { color: #67e8f9; }    /* strings */
+    .tok-cm { color: #475569; }     /* comments */
+    .tok-op { color: #93c5fd; }     /* operators / vars */
+    .tok-line-num {
+      color: #334155;
+      user-select: none;
+      width: 24px;
+      display: inline-block;
+      text-align: right;
+      margin-right: 10px;
+    }
+
+    .active-code-line {
+      background: rgba(56, 189, 248, 0.13);
+      border-left: 2px solid #38bdf8;
+      margin-left: -10px;
+      padding-left: 8px;
+    }
+
+    /* Record-clean mode hides floating controls */
+    .record-hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-wrapper">
+    <div id="stage">
+      <!-- Ambient noise overlay -->
+      <div class="grain"></div>
+
+      <!-- ==================== MAIN ANIMATION SCENE ==================== -->
+      <div id="main-scene" class="absolute inset-0 flex flex-col">
+        <!-- Minimal Top Header -->
+        <div class="relative z-20 pt-9 pb-2 text-center pointer-events-none">
+          <div id="header-title" class="text-[22px] sm:text-[24px] tracking-[0.08em] font-light text-sky-50/95 drop-shadow-[0_0_20px_rgba(56,189,248,0.65)]" style="font-family: 'Inter', sans-serif;">
+            для тебя:
+          </div>
+        </div>
+
+        <!-- Generative Canvas Area -->
+        <div class="absolute inset-0 z-10">
+          <canvas id="rose-canvas"></canvas>
+        </div>
+
+        <!-- Subtle floating controls (auto-hide in record mode) -->
+        <div id="controls-bar" class="absolute top-3 right-3 z-30 flex items-center gap-1.5 transition-opacity duration-300">
+          <button id="btn-style" class="px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-100 border border-sky-300/15 backdrop-blur-md transition active:scale-95" title="Переключить стиль">
+            ASCII
+          </button>
+          <button id="btn-pause" class="px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-100 border border-sky-300/15 backdrop-blur-md transition active:scale-95" title="Пауза">
+            ❚❚
+          </button>
+          <button id="btn-replay" class="px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-100 border border-sky-300/15 backdrop-blur-md transition active:scale-95" title="Сначала">
+            ↻
+          </button>
+        </div>
+
+        <!-- Small toggle to hide UI cleanly for screen recording -->
+        <button id="btn-clean" class="absolute top-3 left-3 z-30 px-2.5 py-1.5 rounded-full text-[10px] tracking-wide bg-sky-500/5 hover:bg-sky-500/15 text-sky-200/70 border border-sky-300/15 backdrop-blur-md transition active:scale-95" title="Скрыть кнопки для записи">
+          REC
+        </button>
+
+        <!-- Bottom Code Editor Window (~26% height) -->
+        <div class="absolute left-3 right-3 bottom-4 h-[26%] z-20 code-window rounded-2xl flex flex-col overflow-hidden">
+          <!-- Window titlebar -->
+          <div class="flex items-center justify-between px-3.5 py-2 border-b border-sky-200/10 bg-sky-400/[0.03]">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8]/85"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-[#60a5fa]/85"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-[#818cf8]/85"></span>
+            </div>
+            <div class="text-[11px] text-sky-100/60 tracking-wide">bloom.py — sapphire()</div>
+            <div class="text-[11px] text-sky-200/35">×</div>
+          </div>
+
+          <!-- Scrolling Python pseudocode -->
+          <div class="relative flex-1 overflow-hidden px-3 py-2 code-scroll-container">
+            <div id="code-content" class="text-[10.5px] sm:text-[11px] leading-[1.65] text-sky-50/80 whitespace-pre will-change-transform"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 0. TELEGRAM MINI APP SAFE INIT
+    // =========================================================================
+    if (window.Telegram && window.Telegram.WebApp) {
+      try {
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+        window.Telegram.WebApp.setHeaderColor('#020308');
+        window.Telegram.WebApp.setBackgroundColor('#020308');
+      } catch (e) {
+        // Safe fallback outside Telegram
+      }
+    }
+
+    // =========================================================================
+    // 1. CODE EDITOR CONTENT & SYNTAX HIGHLIGHTING
+    // =========================================================================
+    const RAW_CODE_LINES = [
+      'import math, time',
+      'from glow import Screen, sapphire, ease',
+      '',
+      'WORD = "для тебя:"',
+      'LAYERS = [(6, 0.24), (8, 0.42), (10, 0.62), (13, 0.84), (16, 1.06)]',
+      '',
+      'def petal(layer, i, u, v, bloom):',
+      '    k, length = LAYERS[layer]',
+      '    phi = 2 * math.pi * i / k + layer * 0.41',
+      '    tilt = mix(0.06, 0.48 + layer * 0.24, ease(bloom))',
+      '    curl = math.sin(math.pi * v) ** 0.72',
+      '    r = length * curl * (0.68 + 0.32 * math.cos(u * 2.2))',
+      '    return spiral(phi, r, tilt, depth=layer * 0.18)',
+      '',
+      'def shade(normal, light=(-0.45, -0.72, 0.60)):',
+      '    diffuse = max(0.0, dot(normal, light))',
+      '    rim = (1 - abs(normal.y)) ** 2.1 * 0.52',
+      '    return 0.10 + 0.76 * diffuse + rim',
+      '',
+      'def render(screen, t):',
+      '    bloom = ease((t - 0.15) / 4.6)',
+      '    zbuf = [[math.inf] * screen.cols for _ in range(screen.rows)]',
+      '    draw_stem(screen, sway=math.sin(t * 0.9) * 0.08)',
+      '    for layer, (k, _) in enumerate(LAYERS):',
+      '        for i in range(k):',
+      '            for u, v in grid(22, 16):',
+      '                p, n = petal(layer, i, u, v, bloom)',
+      '                x, y, depth = project(p, yaw=t * 0.24)',
+      '                if depth < zbuf[y][x]:',
+      '                    zbuf[y][x] = depth',
+      '                    ch = WORD[(x + y * 3) % len(WORD)]',
+      '                    screen.put(x, y, ch, sapphire(shade(n)))',
+      '    screen.glow(radius=8, color="cyan", strength=0.72)',
+      '',
+      'def dissolve(screen, t):',
+      '    for p in screen.particles():',
+      '        p.vx += math.cos(p.angle) * 34 * dt',
+      '        p.x += p.vx * dt',
+      '        p.y -= (32 + math.sin(t * 3.1 + p.phase) * 18) * dt',
+      '        p.fade(1.6)',
+      '',
+      'def sapphire_main():',
+      '    screen = Screen(title="для тебя:")',
+      '    while screen.open:',
+      '        t = screen.time % 15.5',
+      '        render(screen, t) if t < 10.6 else dissolve(screen, t)',
+      '        screen.flip(fps=60)',
+      '',
+      'if __name__ == "__main__":',
+      '    sapphire_main()'
+    ];
+
+    function highlightPythonLine(line) {
+      let escaped = line
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      escaped = escaped.replace(/(".*?")/g, '<span class="tok-str">$1</span>');
+      escaped = escaped.replace(/\b(import|from|def|for|in|if|else|return|while|range)\b/g, '<span class="tok-kw">$1</span>');
+      escaped = escaped.replace(/\b(\d+\.?\d*)\b/g, '<span class="tok-num">$1</span>');
+      escaped = escaped.replace(/\b(petal|shade|render|dissolve|sapphire_main|draw_stem|spiral|mix|ease|dot|max|abs|project|grid|sapphire|Screen)\b/g, '<span class="tok-fn">$1</span>');
+      return escaped;
+    }
+
+    const codeContentEl = document.getElementById('code-content');
+    const codeLineEls = RAW_CODE_LINES.map((line, idx) => {
+      const div = document.createElement('div');
+      div.className = 'px-1 rounded transition-colors duration-200';
+      div.innerHTML = `<span class="tok-line-num">${idx + 1}</span>${highlightPythonLine(line)}`;
+      codeContentEl.appendChild(div);
+      return div;
+    });
+
+    // =========================================================================
+    // 2. CANVAS SETUP & RESPONSIVE RESIZING
+    // =========================================================================
+    const canvas = document.getElementById('rose-canvas');
+    const ctx = canvas.getContext('2d');
+    let W = 0, H = 0, DPR = 1;
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = rect.width;
+      H = rect.height;
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // =========================================================================
+    // 3. STATE & CONTROLS (Starts immediately with the flower)
+    // =========================================================================
+    let paused = false;
+    let renderMode = 'ASCII'; // 'ASCII' | 'PIXEL'
+    let simTime = 0;
+    let lastTs = 0;
+    let particles = [];
+    let dissolveTriggered = false;
+    let cleanMode = false;
+
+    const CYCLE_DURATION = 15.5;
+    const DISSOLVE_START = 10.6;
+    const ASCII_CHARS = ['.', ':', '*', '+', 'x', 'o', 'д', 'л', 'я', 'т', 'е', 'б', '✦', '#'];
+
+    const btnStyle = document.getElementById('btn-style');
+    const btnPause = document.getElementById('btn-pause');
+    const btnReplay = document.getElementById('btn-replay');
+    const btnClean = document.getElementById('btn-clean');
+    const controlsBar = document.getElementById('controls-bar');
+
+    btnStyle.addEventListener('click', () => {
+      renderMode = renderMode === 'ASCII' ? 'PIXEL' : 'ASCII';
+      btnStyle.textContent = renderMode === 'ASCII' ? 'ASCII' : 'Пиксель';
+    });
+
+    btnPause.addEventListener('click', () => {
+      paused = !paused;
+      btnPause.textContent = paused ? '▶' : '❚❚';
+    });
+
+    btnReplay.addEventListener('click', () => {
+      simTime = 0;
+      dissolveTriggered = false;
+      particles = [];
+      paused = false;
+      btnPause.textContent = '❚❚';
+    });
+
+    btnClean.addEventListener('click', () => {
+      cleanMode = !cleanMode;
+      controlsBar.classList.toggle('record-hidden', cleanMode);
+      btnClean.style.opacity = cleanMode ? '0.25' : '1';
+      btnClean.textContent = cleanMode ? 'UI' : 'REC';
+    });
+
+    // =========================================================================
+    // 4. AMBIENT STARLIGHT & BOKEH PARTICLES
+    // =========================================================================
+    const ambientDots = Array.from({ length: 34 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.0 + Math.random() * 3.2,
+      vy: 0.008 + Math.random() * 0.022,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.08 + Math.random() * 0.28,
+      hue: Math.random() > 0.35 ? '56, 189, 248' : '129, 140, 248'
+    }));
+
+    function drawAmbient(dt) {
+      for (const d of ambientDots) {
+        d.y -= d.vy * dt;
+        d.x += Math.sin(simTime * 0.65 + d.phase) * 0.00028;
+        if (d.y < -0.05) {
+          d.y = 1.05;
+          d.x = Math.random();
+        }
+        const px = d.x * W;
+        const py = d.y * H;
+        const twinkle = 0.72 + 0.28 * Math.sin(simTime * 2.4 + d.phase);
+        const grad = ctx.createRadialGradient(px, py, 0, px, py, d.r * 3.4);
+        grad.addColorStop(0, `rgba(${d.hue}, ${d.alpha * twinkle})`);
+        grad.addColorStop(1, `rgba(${d.hue}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, py, d.r * 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // =========================================================================
+    // 5. HIGH-DETAIL BLUE ROSE + STEM + LEAVES GENERATOR
+    // =========================================================================
+    function easeOutCubic(x) {
+      x = Math.max(0, Math.min(1, x));
+      return 1 - Math.pow(1 - x, 3);
+    }
+
+    function generateRosePoints(t) {
+      const bloom = easeOutCubic((t - 0.1) / 4.8);
+      const breath = 1 + Math.sin(t * 1.45) * 0.024;
+      const swayX = Math.sin(t * 0.85) * (W * 0.01);
+      const yaw = t * 0.21;
+
+      const cx = W * 0.5 + swayX;
+      const cy = H * 0.34;
+      // Reduced radius (~27% smaller) for a cleaner silhouette with more glowing margin
+      const maxRadius = Math.min(W * 0.32, H * 0.19) * breath;
+
+      // Finer, richer grid resolution
+      const cellSize = Math.max(4.2, Math.min(5.8, W / 74));
+      const pts = [];
+
+      // ---- A. Delicate Stem & Two Glowing Teal-Blue Leaves ----
+      const stemGrowth = easeOutCubic(t / 2.6);
+      const stemSteps = 30;
+      const stemBottomY = cy + maxRadius * 1.85;
+      for (let i = 0; i <= stemSteps; i++) {
+        const p = (i / stemSteps) * stemGrowth;
+        const y = cy + maxRadius * 0.30 + (stemBottomY - (cy + maxRadius * 0.30)) * p;
+        const curve = Math.sin(p * Math.PI * 1.1) * (W * 0.024) - swayX * p * 0.6;
+        const x = cx + curve;
+        const shade = 0.28 + 0.55 * (1 - p * 0.65);
+        pts.push({ x, y, shade, kind: 'leaf', z: -90 });
+        pts.push({ x: x + cellSize * 0.65, y, shade: shade * 0.72, kind: 'leaf', z: -91 });
+        pts.push({ x: x - cellSize * 0.65, y, shade: shade * 0.65, kind: 'leaf', z: -91 });
+      }
+
+      // Two symmetrical curved leaves
+      const leaves = [
+        { side: -1, startP: 0.34, len: maxRadius * 0.66, angle: -0.68 },
+        { side:  1, startP: 0.46, len: maxRadius * 0.60, angle:  0.62 }
+      ];
+      leaves.forEach(lf => {
+        const lGrowth = easeOutCubic((bloom - 0.15) / 0.75);
+        if (lGrowth <= 0.02) return;
+        const ox = cx + Math.sin(lf.startP * Math.PI * 1.1) * (W * 0.024) - swayX * lf.startP * 0.6;
+        const oy = cy + maxRadius * 0.30 + (stemBottomY - (cy + maxRadius * 0.30)) * lf.startP;
+        for (let u = 0; u <= 14; u++) {
+          const fu = (u / 14) * lGrowth;
+          const width = Math.sin(fu * Math.PI) * (maxRadius * 0.18);
+          for (let v = -4; v <= 4; v++) {
+            const fv = v / 4;
+            const lx = ox + lf.side * (fu * lf.len * Math.cos(0.45) + fv * width * 0.35);
+            const ly = oy + fu * lf.len * 0.22 + fv * width * 0.55 - Math.sin(fu * Math.PI) * 10;
+            const shade = 0.22 + 0.68 * Math.pow(Math.abs(fv), 0.7) * (1 - fu * 0.2) + (1 - Math.abs(fv)) * 0.22;
+            pts.push({ x: lx, y: ly, shade: Math.min(1, shade), kind: 'leaf', z: -85 });
+          }
+        }
+      });
+
+      // ---- B. Luminous Icy-White & Cyan Center Core ----
+      const coreCount = 28;
+      for (let i = 0; i < coreCount; i++) {
+        const ang = (i / coreCount) * Math.PI * 2 + yaw * 1.5;
+        const rad = (0.015 + (i % 4) * 0.018) * maxRadius * (0.45 + 0.55 * bloom);
+        pts.push({
+          x: cx + Math.cos(ang) * rad,
+          y: cy + Math.sin(ang) * rad * 0.92,
+          shade: 1.0,
+          kind: 'core',
+          z: 120
+        });
+      }
+
+      // ---- C. Lush Multi-Layered Spiral Petals ----
+      const layers = [
+        { petals: 5,  rMin: 0.02, rMax: 0.23, phase: 0.0, rotMul: 1.15, tiltY: 0.88 },
+        { petals: 6,  rMin: 0.14, rMax: 0.40, phase: 0.6, rotMul: 0.95, tiltY: 0.90 },
+        { petals: 7,  rMin: 0.28, rMax: 0.57, phase: 1.3, rotMul: 0.82, tiltY: 0.92 },
+        { petals: 9,  rMin: 0.43, rMax: 0.75, phase: 2.0, rotMul: 0.70, tiltY: 0.94 },
+        { petals: 11, rMin: 0.58, rMax: 0.91, phase: 2.8, rotMul: 0.58, tiltY: 0.96 },
+        { petals: 13, rMin: 0.72, rMax: 1.04, phase: 3.5, rotMul: 0.48, tiltY: 0.98 }
+      ];
+
+      layers.forEach((layer, lIdx) => {
+        const layerBloom = easeOutCubic((bloom - lIdx * 0.065) / 0.72);
+        const angleSteps = Math.floor(42 + lIdx * 18);
+        const radSteps = 7 + lIdx;
+
+        for (let ai = 0; ai < angleSteps; ai++) {
+          const theta = (ai / angleSteps) * Math.PI * 2;
+          // Elegant heart-like curved rose petal scallop
+          const wave = Math.abs(Math.cos(layer.petals * 0.5 * (theta + layer.phase)));
+          const tipNotch = Math.pow(wave, 0.48) * (0.86 + 0.14 * Math.sin(layer.petals * theta));
+          const petalFactor = 0.58 + 0.42 * tipNotch;
+
+          for (let ri = 0; ri <= radSteps; ri++) {
+            const v = ri / radSteps;
+            // Subtle spiral curl inward near petal edges
+            const spiralTwist = (1 - v) * 0.26 * (lIdx % 2 === 0 ? 1 : -1);
+            const rNorm = (layer.rMin + (layer.rMax - layer.rMin) * v * petalFactor) * (0.35 + 0.65 * layerBloom);
+            const r = rNorm * maxRadius;
+
+            const rotTheta = theta + spiralTwist + yaw * layer.rotMul;
+            const x = cx + Math.cos(rotTheta) * r;
+            const y = cy + Math.sin(rotTheta) * r * layer.tiltY;
+
+            // Rich curved lighting: deep sapphire base -> vibrant cobalt -> icy cyan-white rim
+            const edgeRim = Math.pow(v, 2.35) * 0.85;
+            const dirLight = Math.max(0, Math.cos(rotTheta + 0.95)) * 0.34;
+            const velvetFold = Math.sin(v * Math.PI) * 0.18;
+            const shade = Math.min(1, Math.max(0.08, 0.14 + edgeRim + dirLight + velvetFold));
+
+            pts.push({
+              x, y,
+              shade,
+              kind: 'petal',
+              z: lIdx * -12 + v * 8
+            });
+          }
+        }
+      });
+
+      // Z-buffer grid quantization
+      const grid = new Map();
+      for (const p of pts) {
+        const gx = Math.round(p.x / cellSize);
+        const gy = Math.round(p.y / cellSize);
+        const key = `${gx},${gy}`;
+        const prev = grid.get(key);
+        if (!prev || p.z > prev.z) {
+          grid.set(key, {
+            x: gx * cellSize,
+            y: gy * cellSize,
+            shade: p.shade,
+            kind: p.kind,
+            z: p.z,
+            charIdx: Math.abs(gx + gy * 3) % ASCII_CHARS.length
+          });
+        }
+      }
+
+      return { cells: Array.from(grid.values()), cellSize, cx, cy };
+    }
+
+    function shadeToColor(shade, kind, alpha = 1) {
+      if (kind === 'core') {
+        // Icy white-blue glowing heart
+        return `rgba(224, 247, 255, ${alpha})`;
+      }
+      if (kind === 'leaf') {
+        // Soft bioluminescent teal-blue foliage
+        const r = Math.floor(8 + shade * 42);
+        const g = Math.floor(65 + shade * 165);
+        const b = Math.floor(110 + shade * 135);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+      // Deep sapphire -> electric cobalt -> glowing cyan -> icy white rim highlight
+      const r = Math.floor(10 + Math.pow(shade, 2.7) * 185);
+      const g = Math.floor(38 + Math.pow(shade, 1.45) * 198);
+      const b = Math.floor(120 + shade * 135);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    // =========================================================================
+    // 6. MAIN RENDER LOOP
+    // =========================================================================
+    function renderScene(dt) {
+      ctx.clearRect(0, 0, W, H);
+
+      const cx = W * 0.5;
+      const cy = H * 0.34;
+      const glowFade = simTime < DISSOLVE_START
+        ? 0.28 + 0.12 * Math.sin(simTime * 1.4)
+        : Math.max(0, 0.32 * (1 - (simTime - DISSOLVE_START) / 3.8));
+
+      // Layered sapphire & cyan aura bloom
+      const bgGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.min(W, H) * 0.56);
+      bgGlow.addColorStop(0, `rgba(56, 189, 248, ${glowFade * 0.85})`);
+      bgGlow.addColorStop(0.32, `rgba(37, 99, 235, ${glowFade * 0.65})`);
+      bgGlow.addColorStop(0.68, `rgba(15, 23, 66, ${glowFade * 0.35})`);
+      bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = bgGlow;
+      ctx.fillRect(0, 0, W, H);
+
+      drawAmbient(dt);
+
+      if (simTime < DISSOLVE_START) {
+        // ---- PHASE 1: BLOOMING SAPPHIRE ROSE ----
+        const { cells, cellSize } = generateRosePoints(simTime);
+        ctx.font = `600 ${Math.max(5.5, cellSize * 1.18)}px 'JetBrains Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (const c of cells) {
+          ctx.fillStyle = shadeToColor(c.shade, c.kind, c.kind === 'core' ? 1 : 0.96);
+          if (renderMode === 'ASCII') {
+            const ch = c.kind === 'core' ? '✦' : ASCII_CHARS[c.charIdx];
+            ctx.fillText(ch, c.x, c.y);
+          } else {
+            const sz = cellSize * 0.86;
+            ctx.fillRect(c.x - sz / 2, c.y - sz / 2, sz, sz);
+          }
+        }
+      } else {
+        // ---- PHASE 2: SWIRLING BLUE-CYAN PARTICLE DISSOLVE ----
+        if (!dissolveTriggered) {
+          dissolveTriggered = true;
+          const { cells, cellSize } = generateRosePoints(DISSOLVE_START);
+          particles = cells.map(c => {
+            const dx = c.x - cx;
+            const dy = c.y - cy;
+            const angle = Math.atan2(dy, dx);
+            return {
+              x: c.x,
+              y: c.y,
+              vx: Math.cos(angle) * (12 + Math.random() * 42) + 18,
+              vy: Math.sin(angle) * (8 + Math.random() * 24) - (22 + Math.random() * 48),
+              life: 1.0,
+              decay: 0.20 + Math.random() * 0.30,
+              shade: c.shade,
+              kind: c.kind,
+              size: cellSize,
+              char: c.kind === 'core' ? '✦' : ASCII_CHARS[c.charIdx],
+              phase: Math.random() * Math.PI * 2
+            };
+          });
+        }
+
+        ctx.font = `600 ${Math.max(5.5, (particles[0]?.size || 6) * 1.15)}px 'JetBrains Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (const p of particles) {
+          if (p.life <= 0) continue;
+          p.x += (p.vx + Math.cos(simTime * 2.1 + p.phase) * 14) * dt;
+          p.y += (p.vy + Math.sin(simTime * 2.8 + p.phase) * 18) * dt;
+          p.life -= p.decay * dt;
+          const alpha = Math.max(0, p.life);
+
+          ctx.fillStyle = shadeToColor(p.shade, p.kind, alpha);
+          if (renderMode === 'ASCII') {
+            ctx.fillText(p.char, p.x, p.y);
+          } else {
+            const sz = p.size * 0.84 * (0.4 + 0.6 * alpha);
+            ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+          }
+        }
+      }
+
+      updateCodeScroll();
+    }
+
+    function updateCodeScroll() {
+      const progress = Math.min(1, simTime / CYCLE_DURATION);
+      const totalLines = RAW_CODE_LINES.length;
+      const lineHeight = 18;
+      const maxScroll = Math.max(0, totalLines * lineHeight - 128);
+      const scrollY = progress * maxScroll;
+
+      codeContentEl.style.transform = `translateY(-${scrollY}px)`;
+
+      let activeIdx = 20;
+      if (simTime < 1.2) activeIdx = 41;
+      else if (simTime < 4.5) activeIdx = 9;
+      else if (simTime < 7.2) activeIdx = 15;
+      else if (simTime < DISSOLVE_START) activeIdx = 28;
+      else activeIdx = 35;
+
+      codeLineEls.forEach((el, idx) => {
+        el.classList.toggle('active-code-line', idx === activeIdx);
+      });
+    }
+
+    function loop(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+
+      if (!paused) {
+        simTime += dt;
+        if (simTime >= CYCLE_DURATION) {
+          simTime = 0;
+          dissolveTriggered = false;
+          particles = [];
+        }
+      }
+
+      renderScene(dt);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    });
+  </script>
+</body>
+</html>
